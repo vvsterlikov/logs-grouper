@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Анализатор ECS-логов</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f6f8;
+    --panel: #ffffff;
+    --text: #1c1f24;
+    --muted: #6b7280;
+    --border: #dfe3e8;
+    --accent: #2563eb;
+    --accent-contrast: #ffffff;
+    --warn-bg: #fff7ed;
+    --warn-border: #fdba74;
+    --warn-text: #9a3412;
+    --error-bg: #fef2f2;
+    --error-border: #fca5a5;
+    --error-text: #991b1b;
+    --mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171c;
+      --panel: #1c2028;
+      --text: #e6e8eb;
+      --muted: #9aa2ad;
+      --border: #2c313a;
+      --accent: #4f8dff;
+      --accent-contrast: #0b0d10;
+      --warn-bg: #2a2013;
+      --warn-border: #7c4a12;
+      --warn-text: #fbbf7a;
+      --error-bg: #2a1414;
+      --error-border: #7c2626;
+      --error-text: #fca5a5;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    padding: 32px 16px 64px;
+  }
+  .wrap {
+    max-width: 960px;
+    margin: 0 auto;
+  }
+  header h1 {
+    font-size: 1.5rem;
+    margin: 0 0 4px;
+  }
+  header p {
+    color: var(--muted);
+    margin: 0 0 24px;
+    line-height: 1.5;
+  }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px;
+    margin-bottom: 20px;
+  }
+  .dropzone {
+    border: 2px dashed var(--border);
+    border-radius: 10px;
+    padding: 36px 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .dropzone:hover, .dropzone.dragover {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 6%, transparent);
+  }
+  .dropzone .hint {
+    color: var(--muted);
+    font-size: 0.875rem;
+    margin-top: 6px;
+  }
+  input[type="file"] { display: none; }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--accent);
+    color: var(--accent-contrast);
+    border: none;
+    padding: 8px 16px;
+    border-radius: 6px;
+    font-size: 0.9rem;
+    cursor: pointer;
+  }
+  .btn.secondary {
+    background: transparent;
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .file-info {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 16px;
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
+  .progress-track {
+    height: 6px;
+    background: var(--border);
+    border-radius: 3px;
+    overflow: hidden;
+    margin-top: 12px;
+    display: none;
+  }
+  .progress-track.active { display: block; }
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.1s linear;
+  }
+  .stats {
+    display: flex;
+    gap: 24px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+    font-size: 0.875rem;
+    color: var(--muted);
+  }
+  .stats b { color: var(--text); }
+  .toolbar {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+  }
+  thead th {
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+    padding: 8px 10px;
+    color: var(--muted);
+    font-weight: 600;
+    position: sticky;
+    top: 0;
+    background: var(--panel);
+  }
+  tbody td {
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--border);
+    font-family: var(--mono);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  tbody tr:last-child td { border-bottom: none; }
+  td.count { text-align: right; font-family: var(--mono); }
+  .table-scroll {
+    max-height: 480px;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  .table-scroll table thead th { top: 0; }
+  .empty-msg, .error-msg {
+    padding: 14px 16px;
+    border-radius: 8px;
+    font-size: 0.9rem;
+  }
+  .empty-msg {
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-border);
+    color: var(--warn-text);
+  }
+  .error-msg {
+    background: var(--error-bg);
+    border: 1px solid var(--error-border);
+    color: var(--error-text);
+  }
+  details.warnings summary {
+    cursor: pointer;
+    font-size: 0.9rem;
+    color: var(--warn-text);
+    font-weight: 600;
+  }
+  details.warnings {
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-border);
+    border-radius: 8px;
+    padding: 12px 16px;
+  }
+  .warn-list {
+    margin: 10px 0 0;
+    padding: 0;
+    list-style: none;
+    max-height: 260px;
+    overflow: auto;
+    font-family: var(--mono);
+    font-size: 0.8rem;
+    color: var(--warn-text);
+  }
+  .warn-list li { padding: 2px 0; }
+  .section-title {
+    font-size: 1rem;
+    margin: 0 0 4px;
+  }
+  .chart-note {
+    color: var(--muted);
+    font-size: 0.8rem;
+    margin: 0 0 12px;
+  }
+  .chart-holder {
+    position: relative;
+  }
+  .chart-holder svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .chart-holder svg text {
+    fill: var(--muted);
+    font-size: 10px;
+    font-family: var(--mono);
+  }
+  .chart-holder .grid-line {
+    stroke: var(--border);
+    stroke-width: 1;
+  }
+  .chart-holder .series-line {
+    fill: none;
+    stroke-width: 2;
+    transition: opacity 0.1s, stroke-width 0.1s;
+  }
+  .chart-holder .series-hit {
+    fill: none;
+    stroke: transparent;
+    stroke-width: 10;
+    pointer-events: stroke;
+    cursor: pointer;
+  }
+  .chart-holder .series-line.dimmed { opacity: 0.15; }
+  .chart-holder .series-line.active { stroke-width: 3.5; opacity: 1; }
+  .chart-holder .series-point {
+    transition: opacity 0.1s;
+  }
+  .chart-holder .series-point.dimmed { opacity: 0.15; }
+  .chart-tooltip {
+    position: absolute;
+    pointer-events: none;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 0.8rem;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    white-space: nowrap;
+    z-index: 5;
+  }
+  .chart-tooltip .swatch {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    margin-right: 6px;
+  }
+  .chart-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    margin-top: 14px;
+    font-size: 0.8rem;
+  }
+  .chart-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: default;
+    padding: 2px 4px;
+    border-radius: 4px;
+    transition: opacity 0.1s;
+  }
+  .chart-legend-item .swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex: none;
+  }
+  .chart-legend-item.dimmed { opacity: 0.35; }
+  .chart-unavailable {
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+  .hidden { display: none !important; }
+  footer {
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.8rem;
+    margin-top: 32px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Анализатор ECS-логов</h1>
+    <p>
+      Локальное приложение для анализа файлов JSON-lines (NDJSON) в формате ECS.
+      Группирует записи по полям <code>logger_name</code> и <code>level</code>, считает количество
+      и сортирует по убыванию. Файл обрабатывается полностью в браузере — ничего не отправляется в сеть.
+    </p>
+  </header>
+
+  <section class="panel">
+    <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Выбрать файл с логами">
+      <div><strong>Перетащите файл сюда</strong> или нажмите, чтобы выбрать</div>
+      <div class="hint">Формат: JSON-lines (.json, .ndjson, .log, .txt) в кодировке UTF-8</div>
+      <input type="file" id="fileInput" accept=".json,.ndjson,.log,.txt">
+    </div>
+    <div id="fileInfo" class="file-info hidden">
+      <span id="fileInfoText"></span>
+      <button class="btn secondary" id="resetBtn">Выбрать другой файл</button>
+    </div>
+    <div id="progressTrack" class="progress-track">
+      <div id="progressFill" class="progress-fill"></div>
+    </div>
+  </section>
+
+  <section id="resultSection" class="panel hidden">
+    <div class="stats">
+      <div>Обработано строк: <b id="statLines">0</b></div>
+      <div>Валидных записей: <b id="statRecords">0</b></div>
+      <div>Уникальных пар logger/level: <b id="statGroups">0</b></div>
+      <div>Предупреждений: <b id="statWarnings">0</b></div>
+    </div>
+
+    <div id="emptyMsg" class="empty-msg hidden">Файл пуст или не содержит корректных записей</div>
+
+    <div id="chartSection" class="hidden" style="margin-bottom: 20px">
+      <h2 class="section-title">Поминутная разбивка (по logger + level)</h2>
+      <p id="chartNote" class="chart-note hidden"></p>
+      <p id="chartUnavailable" class="chart-unavailable hidden"></p>
+      <div id="chartHolder" class="chart-holder hidden">
+        <div id="chartTooltip" class="chart-tooltip hidden"></div>
+      </div>
+      <div id="chartLegend" class="chart-legend"></div>
+    </div>
+
+    <div id="tableWrap">
+      <div class="toolbar">
+        <button class="btn" id="downloadBtn">Скачать как .tsv</button>
+        <button class="btn secondary" id="copyBtn">Скопировать в буфер обмена</button>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr><th>logger</th><th>level</th><th style="text-align:right">count</th></tr>
+          </thead>
+          <tbody id="resultBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <details class="warnings hidden" id="warningsBlock" style="margin-top:16px">
+      <summary id="warningsSummary">Предупреждения</summary>
+      <ul class="warn-list" id="warningsList"></ul>
+    </details>
+  </section>
+
+  <div id="errorMsg" class="error-msg hidden"></div>
+
+  <footer>Всё выполняется локально в вашем браузере. Сетевые запросы не отправляются.</footer>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  const dropzone = document.getElementById("dropzone");
+  const fileInput = document.getElementById("fileInput");
+  const fileInfo = document.getElementById("fileInfo");
+  const fileInfoText = document.getElementById("fileInfoText");
+  const resetBtn = document.getElementById("resetBtn");
+  const progressTrack = document.getElementById("progressTrack");
+  const progressFill = document.getElementById("progressFill");
+  const resultSection = document.getElementById("resultSection");
+  const statLines = document.getElementById("statLines");
+  const statRecords = document.getElementById("statRecords");
+  const statGroups = document.getElementById("statGroups");
+  const statWarnings = document.getElementById("statWarnings");
+  const emptyMsg = document.getElementById("emptyMsg");
+  const tableWrap = document.getElementById("tableWrap");
+  const resultBody = document.getElementById("resultBody");
+  const warningsBlock = document.getElementById("warningsBlock");
+  const warningsSummary = document.getElementById("warningsSummary");
+  const warningsList = document.getElementById("warningsList");
+  const downloadBtn = document.getElementById("downloadBtn");
+  const copyBtn = document.getElementById("copyBtn");
+  const errorMsg = document.getElementById("errorMsg");
+  const chartSection = document.getElementById("chartSection");
+  const chartNote = document.getElementById("chartNote");
+  const chartUnavailable = document.getElementById("chartUnavailable");
+  const chartHolder = document.getElementById("chartHolder");
+  const chartTooltip = document.getElementById("chartTooltip");
+  const chartLegend = document.getElementById("chartLegend");
+
+  const MAX_WARNINGS_SHOWN = 500;
+  const LOGGER_FIELD = "logger_name";
+  const LEVEL_FIELD = "level";
+  const TIMESTAMP_FIELD = "@timestamp";
+  const KEY_SEP = " ";
+  const MINUTE_MS = 60000;
+  const MAX_CHART_SERIES = 15;
+  const MAX_CHART_BUCKETS = 500000;
+  const CHART_PALETTE = [
+    "#4f8dff", "#f97316", "#22c55e", "#e11d48", "#a855f7",
+    "#14b8a6", "#eab308", "#ec4899", "#06b6d4", "#84cc16",
+    "#f43f5e", "#8b5cf6", "#0ea5e9", "#f59e0b", "#10b981"
+  ];
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
+  let lastResults = [];
+
+  dropzone.addEventListener("click", () => fileInput.click());
+  dropzone.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      fileInput.click();
+    }
+  });
+  dropzone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    dropzone.classList.add("dragover");
+  });
+  dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+  dropzone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dropzone.classList.remove("dragover");
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      handleFile(e.dataTransfer.files[0]);
+    }
+  });
+  fileInput.addEventListener("change", () => {
+    if (fileInput.files && fileInput.files.length > 0) {
+      handleFile(fileInput.files[0]);
+    }
+  });
+  resetBtn.addEventListener("click", resetUi);
+
+  function resetUi() {
+    fileInput.value = "";
+    fileInfo.classList.add("hidden");
+    resultSection.classList.add("hidden");
+    progressTrack.classList.remove("active");
+    progressFill.style.width = "0%";
+    errorMsg.classList.add("hidden");
+    errorMsg.textContent = "";
+    lastResults = [];
+  }
+
+  function formatBytes(n) {
+    if (n < 1024) return n + " Б";
+    const units = ["КБ", "МБ", "ГБ", "ТБ"];
+    let i = -1;
+    do { n /= 1024; i++; } while (n >= 1024 && i < units.length - 1);
+    return n.toFixed(1) + " " + units[i];
+  }
+
+  async function handleFile(file) {
+    resetUi();
+    fileInfo.classList.remove("hidden");
+    fileInfoText.textContent = `${file.name} — ${formatBytes(file.size)} — обработка…`;
+
+    if (file.size === 0) {
+      finishEmpty(file);
+      return;
+    }
+
+    progressTrack.classList.add("active");
+
+    try {
+      await processFile(file);
+    } catch (err) {
+      showError("Ошибка чтения файла: " + (err && err.message ? err.message : String(err)));
+    } finally {
+      progressTrack.classList.remove("active");
+    }
+  }
+
+  function showError(message) {
+    errorMsg.textContent = "Ошибка: " + message;
+    errorMsg.classList.remove("hidden");
+    fileInfoText.textContent = fileInfoText.textContent.replace(/ — обработка…$/, " — ошибка");
+  }
+
+  function finishEmpty(file) {
+    fileInfoText.textContent = `${file.name} — ${formatBytes(file.size)}`;
+    resultSection.classList.remove("hidden");
+    tableWrap.classList.add("hidden");
+    warningsBlock.classList.add("hidden");
+    chartSection.classList.add("hidden");
+    emptyMsg.classList.remove("hidden");
+    statLines.textContent = "0";
+    statRecords.textContent = "0";
+    statGroups.textContent = "0";
+    statWarnings.textContent = "0";
+  }
+
+  function textOf(obj, field) {
+    if (!Object.prototype.hasOwnProperty.call(obj, field)) return null;
+    const v = obj[field];
+    if (v === null || v === undefined) return null;
+    if (typeof v === "string") return v;
+    if (typeof v === "number" || typeof v === "boolean") return String(v);
+    return ""; // объекты/массивы трактуются как отсутствие текстового значения
+  }
+
+  async function processFile(file) {
+    const decoder = new TextDecoder("utf-8");
+    const reader = file.stream().getReader();
+
+    const counts = new Map();
+    const seriesMap = new Map();
+    const warnings = [];
+    let lineNumber = 0;
+    let recordCount = 0;
+    let buffer = "";
+    let bytesRead = 0;
+    let lastUiUpdate = 0;
+    let minMinute = Infinity;
+    let maxMinute = -Infinity;
+
+    function processLine(rawLine) {
+      const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+      lineNumber++;
+
+      let obj;
+      try {
+        obj = JSON.parse(line);
+      } catch (e) {
+        warnings.push(`Предупреждение: Пропущена строка ${lineNumber}: невалидный JSON`);
+        return;
+      }
+
+      if (obj === null || typeof obj !== "object" || Array.isArray(obj)) {
+        warnings.push(`Предупреждение: Пропущена строка ${lineNumber}: невалидный JSON`);
+        return;
+      }
+
+      const logger = textOf(obj, LOGGER_FIELD);
+      const level = textOf(obj, LEVEL_FIELD);
+
+      if (!logger || !level) {
+        warnings.push(`Предупреждение: Пропущена строка ${lineNumber}: отсутствуют обязательные поля`);
+        return;
+      }
+
+      const key = logger + KEY_SEP + level;
+      counts.set(key, (counts.get(key) || 0) + 1);
+      recordCount++;
+
+      const tsRaw = obj[TIMESTAMP_FIELD];
+      if (typeof tsRaw === "string") {
+        const t = Date.parse(tsRaw);
+        if (!isNaN(t)) {
+          const minuteEpoch = t - (t % MINUTE_MS);
+          if (minuteEpoch < minMinute) minMinute = minuteEpoch;
+          if (minuteEpoch > maxMinute) maxMinute = minuteEpoch;
+          let bucketMap = seriesMap.get(key);
+          if (!bucketMap) {
+            bucketMap = new Map();
+            seriesMap.set(key, bucketMap);
+          }
+          bucketMap.set(minuteEpoch, (bucketMap.get(minuteEpoch) || 0) + 1);
+        }
+      }
+    }
+
+    async function maybeYieldToUi(force) {
+      const now = performance.now();
+      if (!force && now - lastUiUpdate < 80) return;
+      lastUiUpdate = now;
+      const pct = file.size > 0 ? Math.min(100, (bytesRead / file.size) * 100) : 100;
+      progressFill.style.width = pct.toFixed(1) + "%";
+      fileInfoText.textContent = `${file.name} — ${formatBytes(file.size)} — обработка… (${lineNumber} строк)`;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      bytesRead += value.byteLength;
+      buffer += decoder.decode(value, { stream: true });
+
+      let idx;
+      while ((idx = buffer.indexOf("\n")) >= 0) {
+        processLine(buffer.slice(0, idx));
+        buffer = buffer.slice(idx + 1);
+      }
+      await maybeYieldToUi(false);
+    }
+
+    buffer += decoder.decode();
+    if (buffer.length > 0) {
+      processLine(buffer);
+    }
+
+    await maybeYieldToUi(true);
+
+    const results = [];
+    for (const [key, count] of counts.entries()) {
+      const sepIdx = key.indexOf(KEY_SEP);
+      results.push({
+        logger: key.slice(0, sepIdx),
+        level: key.slice(sepIdx + 1),
+        count,
+      });
+    }
+    results.sort((a, b) => b.count - a.count);
+
+    lastResults = results;
+    fileInfoText.textContent = `${file.name} — ${formatBytes(file.size)}`;
+    const chartData = buildChartData(results, seriesMap, minMinute, maxMinute);
+    renderResults(results, lineNumber, recordCount, warnings, chartData);
+  }
+
+  function buildChartData(results, seriesMap, minMinute, maxMinute) {
+    if (!isFinite(minMinute) || !isFinite(maxMinute)) {
+      return { available: false, reason: "no-timestamps" };
+    }
+
+    const totalBuckets = Math.round((maxMinute - minMinute) / MINUTE_MS) + 1;
+    if (totalBuckets > MAX_CHART_BUCKETS) {
+      return { available: false, reason: "range-too-large", totalBuckets };
+    }
+
+    const times = [];
+    for (let t = minMinute; t <= maxMinute; t += MINUTE_MS) times.push(t);
+
+    const withTimestamps = results.filter((r) => seriesMap.has(r.logger + KEY_SEP + r.level));
+    const chosen = withTimestamps.slice(0, MAX_CHART_SERIES);
+
+    const series = chosen.map((r, i) => {
+      const key = r.logger + KEY_SEP + r.level;
+      const bucketMap = seriesMap.get(key);
+      const values = times.map((t) => bucketMap.get(t) || 0);
+      return {
+        logger: r.logger,
+        level: r.level,
+        total: r.count,
+        values,
+        color: CHART_PALETTE[i % CHART_PALETTE.length],
+      };
+    });
+
+    return {
+      available: true,
+      times,
+      series,
+      totalSeriesCount: withTimestamps.length,
+      shownSeriesCount: series.length,
+    };
+  }
+
+  function renderResults(results, lineNumber, recordCount, warnings, chartData) {
+    resultSection.classList.remove("hidden");
+    statLines.textContent = String(lineNumber);
+    statRecords.textContent = String(recordCount);
+    statGroups.textContent = String(results.length);
+    statWarnings.textContent = String(warnings.length);
+
+    if (results.length === 0) {
+      tableWrap.classList.add("hidden");
+      chartSection.classList.add("hidden");
+      emptyMsg.classList.remove("hidden");
+    } else {
+      emptyMsg.classList.add("hidden");
+      chartSection.classList.remove("hidden");
+      renderChart(chartData);
+      tableWrap.classList.remove("hidden");
+      resultBody.textContent = "";
+      const frag = document.createDocumentFragment();
+      for (const r of results) {
+        const tr = document.createElement("tr");
+        const tdLogger = document.createElement("td");
+        tdLogger.textContent = r.logger;
+        const tdLevel = document.createElement("td");
+        tdLevel.textContent = r.level;
+        const tdCount = document.createElement("td");
+        tdCount.className = "count";
+        tdCount.textContent = String(r.count);
+        tr.append(tdLogger, tdLevel, tdCount);
+        frag.appendChild(tr);
+      }
+      resultBody.appendChild(frag);
+    }
+
+    if (warnings.length === 0) {
+      warningsBlock.classList.add("hidden");
+    } else {
+      warningsBlock.classList.remove("hidden");
+      warningsSummary.textContent = `Предупреждения (${warnings.length})`;
+      warningsList.textContent = "";
+      const frag = document.createDocumentFragment();
+      const shown = warnings.slice(0, MAX_WARNINGS_SHOWN);
+      for (const w of shown) {
+        const li = document.createElement("li");
+        li.textContent = w;
+        frag.appendChild(li);
+      }
+      if (warnings.length > MAX_WARNINGS_SHOWN) {
+        const li = document.createElement("li");
+        li.textContent = `… и ещё ${warnings.length - MAX_WARNINGS_SHOWN} предупреждений`;
+        frag.appendChild(li);
+      }
+      warningsList.appendChild(frag);
+    }
+  }
+
+  function pad2(n) {
+    return n < 10 ? "0" + n : String(n);
+  }
+
+  function formatTick(t, multiDay) {
+    const d = new Date(t);
+    const hh = pad2(d.getHours());
+    const mm = pad2(d.getMinutes());
+    if (multiDay) {
+      return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)} ${hh}:${mm}`;
+    }
+    return `${hh}:${mm}`;
+  }
+
+  function buildPathD(xs, ys) {
+    let d = "";
+    for (let i = 0; i < xs.length; i++) {
+      d += (i === 0 ? "M" : "L") + xs[i].toFixed(2) + "," + ys[i].toFixed(2) + " ";
+    }
+    return d.trim();
+  }
+
+  function svgEl(tag, attrs) {
+    const el = document.createElementNS(SVG_NS, tag);
+    if (attrs) {
+      for (const k in attrs) el.setAttribute(k, attrs[k]);
+    }
+    return el;
+  }
+
+  function renderChart(chartData) {
+    chartLegend.textContent = "";
+
+    if (!chartData || !chartData.available) {
+      chartHolder.classList.add("hidden");
+      chartNote.classList.add("hidden");
+      chartUnavailable.classList.remove("hidden");
+      if (chartData && chartData.reason === "range-too-large") {
+        chartUnavailable.textContent =
+          `Временной диапазон слишком велик для поминутной разбивки (${chartData.totalBuckets} минут) — график не построен.`;
+      } else {
+        chartUnavailable.textContent =
+          "Нет записей с валидным полем @timestamp — график недоступен.";
+      }
+      return;
+    }
+
+    chartUnavailable.classList.add("hidden");
+    chartHolder.classList.remove("hidden");
+
+    if (chartData.shownSeriesCount < chartData.totalSeriesCount) {
+      chartNote.textContent =
+        `Показаны ${chartData.shownSeriesCount} пар с наибольшим количеством записей из ${chartData.totalSeriesCount} (у которых есть значения @timestamp).`;
+      chartNote.classList.remove("hidden");
+    } else {
+      chartNote.classList.add("hidden");
+    }
+
+    const oldSvg = chartHolder.querySelector("svg");
+    if (oldSvg) oldSvg.remove();
+
+    const W = 920, H = 320;
+    const margin = { top: 16, right: 16, bottom: 28, left: 46 };
+    const innerW = W - margin.left - margin.right;
+    const innerH = H - margin.top - margin.bottom;
+
+    const times = chartData.times;
+    const t0 = times[0];
+    const t1 = times[times.length - 1];
+    const span = t1 - t0;
+
+    const xScale = (t) => (span === 0 ? margin.left + innerW / 2 : margin.left + ((t - t0) / span) * innerW);
+
+    let maxY = 1;
+    for (const s of chartData.series) {
+      for (const v of s.values) if (v > maxY) maxY = v;
+    }
+    const yScale = (v) => margin.top + innerH - (v / maxY) * innerH;
+
+    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "График по минутам" });
+
+    const yTickCount = 4;
+    for (let i = 0; i <= yTickCount; i++) {
+      const frac = i / yTickCount;
+      const value = Math.round(maxY * frac);
+      const y = margin.top + innerH - frac * innerH;
+      svg.appendChild(svgEl("line", {
+        class: "grid-line",
+        x1: margin.left, x2: W - margin.right, y1: y.toFixed(2), y2: y.toFixed(2),
+      }));
+      const label = svgEl("text", { x: margin.left - 8, y: (y + 3).toFixed(2), "text-anchor": "end" });
+      label.textContent = String(value);
+      svg.appendChild(label);
+    }
+
+    const multiDay = new Date(t0).toDateString() !== new Date(t1).toDateString();
+    const xTickCount = Math.min(6, times.length);
+    for (let i = 0; i < xTickCount; i++) {
+      const frac = xTickCount === 1 ? 0 : i / (xTickCount - 1);
+      const t = t0 + frac * span;
+      const x = xScale(t);
+      const label = svgEl("text", { x: x.toFixed(2), y: H - margin.bottom + 16, "text-anchor": "middle" });
+      label.textContent = formatTick(t, multiDay);
+      svg.appendChild(label);
+    }
+
+    const linesGroup = svgEl("g");
+    svg.appendChild(linesGroup);
+
+    const lineEls = [];
+    const legendItems = [];
+
+    function activate(i) {
+      lineEls.forEach((entry, idx) => {
+        if (idx === i) {
+          entry.line.classList.add("active");
+          entry.line.classList.remove("dimmed");
+          if (entry.point) entry.point.classList.remove("dimmed");
+          linesGroup.appendChild(entry.line);
+          if (entry.hit) linesGroup.appendChild(entry.hit);
+          if (entry.point) linesGroup.appendChild(entry.point);
+        } else {
+          entry.line.classList.remove("active");
+          entry.line.classList.add("dimmed");
+          if (entry.point) entry.point.classList.add("dimmed");
+        }
+      });
+      legendItems.forEach((el, idx) => el.classList.toggle("dimmed", idx !== i));
+    }
+
+    function deactivate() {
+      lineEls.forEach((entry) => {
+        entry.line.classList.remove("active", "dimmed");
+        if (entry.point) entry.point.classList.remove("dimmed");
+      });
+      legendItems.forEach((el) => el.classList.remove("dimmed"));
+      chartTooltip.classList.add("hidden");
+    }
+
+    function showTooltip(evt, s) {
+      chartTooltip.innerHTML = "";
+      const swatch = document.createElement("span");
+      swatch.className = "swatch";
+      swatch.style.background = s.color;
+      chartTooltip.appendChild(swatch);
+      const text = document.createElement("span");
+      text.textContent = `${s.logger} · ${s.level} (${s.total})`;
+      chartTooltip.appendChild(text);
+      chartTooltip.classList.remove("hidden");
+      positionTooltip(evt);
+    }
+
+    function positionTooltip(evt) {
+      const rect = chartHolder.getBoundingClientRect();
+      let left = evt.clientX - rect.left + 14;
+      let top = evt.clientY - rect.top + 14;
+      chartTooltip.style.left = left + "px";
+      chartTooltip.style.top = top + "px";
+    }
+
+    chartData.series.forEach((s, i) => {
+      const xs = times.map(xScale);
+      const ys = s.values.map(yScale);
+      const entry = {};
+
+      if (times.length >= 2) {
+        const d = buildPathD(xs, ys);
+        const line = svgEl("path", { class: "series-line", stroke: s.color, d });
+        const hit = svgEl("path", { class: "series-hit", d });
+        entry.line = line;
+        entry.hit = hit;
+        linesGroup.appendChild(line);
+        linesGroup.appendChild(hit);
+
+        hit.addEventListener("mouseenter", (evt) => { activate(i); showTooltip(evt, s); });
+        hit.addEventListener("mousemove", (evt) => positionTooltip(evt));
+        hit.addEventListener("mouseleave", deactivate);
+      } else {
+        const point = svgEl("circle", {
+          class: "series-point", cx: xs[0].toFixed(2), cy: ys[0].toFixed(2), r: 5, fill: s.color,
+        });
+        entry.point = point;
+        entry.line = point;
+        linesGroup.appendChild(point);
+        point.addEventListener("mouseenter", (evt) => { activate(i); showTooltip(evt, s); });
+        point.addEventListener("mousemove", (evt) => positionTooltip(evt));
+        point.addEventListener("mouseleave", deactivate);
+      }
+
+      lineEls.push(entry);
+
+      const legendItem = document.createElement("div");
+      legendItem.className = "chart-legend-item";
+      const swatch = document.createElement("span");
+      swatch.className = "swatch";
+      swatch.style.background = s.color;
+      const label = document.createElement("span");
+      label.textContent = `${s.logger} · ${s.level} (${s.total})`;
+      legendItem.append(swatch, label);
+      legendItem.addEventListener("mouseenter", (evt) => { activate(i); showTooltip(evt, s); });
+      legendItem.addEventListener("mousemove", (evt) => positionTooltip(evt));
+      legendItem.addEventListener("mouseleave", deactivate);
+      chartLegend.appendChild(legendItem);
+      legendItems.push(legendItem);
+    });
+
+    chartHolder.appendChild(svg);
+  }
+
+  function toTsv(results) {
+    return results.map((r) => `${r.logger}\t${r.level}\t${r.count}`).join("\n") + "\n";
+  }
+
+  downloadBtn.addEventListener("click", () => {
+    if (lastResults.length === 0) return;
+    const blob = new Blob([toTsv(lastResults)], { type: "text/tab-separated-values;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "log-analysis-result.tsv";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  });
+
+  copyBtn.addEventListener("click", async () => {
+    if (lastResults.length === 0) return;
+    try {
+      await navigator.clipboard.writeText(toTsv(lastResults));
+      const original = copyBtn.textContent;
+      copyBtn.textContent = "Скопировано!";
+      setTimeout(() => (copyBtn.textContent = original), 1500);
+    } catch (e) {
+      showError("Не удалось скопировать в буфер обмена: " + e.message);
+    }
+  });
+})();
+</script>
+</body>
+</html>
