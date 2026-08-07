@@ -551,12 +551,49 @@
     return /\.csv$/i.test(file.name);
   }
 
-  function collapseDoubledQuotes(line) {
-    return line.replace(/""/g, '"');
-  }
-
   function removeBackslashBeforeQuote(line) {
     return line.replace(/\\"/g, '"');
+  }
+
+  function collapseDoubledBackslashes(line) {
+    return line.replace(/\\\\/g, "\\");
+  }
+
+  function stripOuterQuotes(line) {
+    if (line.length >= 2 && line[0] === '"' && line[line.length - 1] === '"') {
+      return line.slice(1, -1);
+    }
+    return line;
+  }
+
+  function splitCsvColumns(line) {
+    const columns = [];
+    let current = "";
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (line[i + 1] === '"') {
+            current += '"';
+            i++;
+          } else {
+            inQuotes = false;
+          }
+        } else {
+          current += ch;
+        }
+      } else if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ",") {
+        columns.push(current);
+        current = "";
+      } else {
+        current += ch;
+      }
+    }
+    columns.push(current);
+    return columns;
   }
 
   function findJsonValueEnd(text, start) {
@@ -628,10 +665,19 @@
       lineNumber++;
 
       if (csv) {
-        line = removeBackslashBeforeQuote(line);
-        line = collapseDoubledQuotes(line);
-        const message = extractAttributeValue(line, "message");
-        if (message !== null) line = message;
+        const columns = splitCsvColumns(line);
+        const messageColumn = columns.find((col) => col.includes("message"));
+        if (messageColumn === undefined) {
+          warnings.push(`Предупреждение: Пропущена строка ${lineNumber}: не найден столбец message`);
+          return;
+        }
+        const messageValue = extractAttributeValue(messageColumn, "message");
+        let value = messageValue !== null ? messageValue : messageColumn;
+        value = removeBackslashBeforeQuote(value);
+        value = collapseDoubledBackslashes(value);
+        value = stripOuterQuotes(value);
+        console.log(value);
+        line = value;
       }
 
       let obj;
