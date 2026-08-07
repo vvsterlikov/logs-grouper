@@ -171,6 +171,14 @@
     border: 1px solid var(--border);
     border-radius: 8px;
   }
+  .csv-preview-body {
+    margin: 0;
+    padding: 12px 14px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-family: var(--mono);
+    font-size: 0.8rem;
+  }
   .table-scroll table thead th { top: 0; }
   .empty-msg, .error-msg {
     padding: 14px 16px;
@@ -378,6 +386,14 @@
 
   <div id="errorMsg" class="error-msg hidden"></div>
 
+  <section id="csvPreviewSection" class="panel hidden">
+    <h2 class="section-title">Результат преобразования CSV</h2>
+    <p id="csvPreviewNote" class="chart-note hidden"></p>
+    <div class="table-scroll">
+      <pre id="csvPreviewBody" class="csv-preview-body"></pre>
+    </div>
+  </section>
+
   <footer>Всё выполняется локально в вашем браузере. Сетевые запросы не отправляются.</footer>
 </div>
 
@@ -412,8 +428,12 @@
   const chartHolder = document.getElementById("chartHolder");
   const chartTooltip = document.getElementById("chartTooltip");
   const chartLegend = document.getElementById("chartLegend");
+  const csvPreviewSection = document.getElementById("csvPreviewSection");
+  const csvPreviewNote = document.getElementById("csvPreviewNote");
+  const csvPreviewBody = document.getElementById("csvPreviewBody");
 
   const MAX_WARNINGS_SHOWN = 500;
+  const MAX_CSV_PREVIEW_SHOWN = 200;
   const LOGGER_FIELD = "logger_name";
   const LEVEL_FIELD = "level";
   const TIMESTAMP_FIELD = "@timestamp";
@@ -464,6 +484,9 @@
     progressFill.style.width = "0%";
     errorMsg.classList.add("hidden");
     errorMsg.textContent = "";
+    csvPreviewSection.classList.add("hidden");
+    csvPreviewNote.classList.add("hidden");
+    csvPreviewBody.textContent = "";
     lastResults = [];
   }
 
@@ -597,6 +620,8 @@
     let maxMinute = -Infinity;
     const csv = isCsvFile(file);
     let headerStripped = !csv;
+    const csvPreview = [];
+    let csvPreviewTotal = 0;
 
     function processLine(rawLine) {
       let line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
@@ -620,6 +645,11 @@
       if (obj === null || typeof obj !== "object" || Array.isArray(obj)) {
         warnings.push(`Предупреждение: Пропущена строка ${lineNumber}: невалидный JSON`);
         return;
+      }
+
+      if (csv) {
+        csvPreviewTotal++;
+        if (csvPreview.length < MAX_CSV_PREVIEW_SHOWN) csvPreview.push(obj);
       }
 
       const logger = textOf(obj, LOGGER_FIELD);
@@ -710,6 +740,7 @@
     fileInfoText.textContent = `${file.name} — ${formatBytes(file.size)}`;
     const chartData = buildChartData(results, seriesMap, minMinute, maxMinute);
     renderResults(results, lineNumber, recordCount, warnings, chartData);
+    renderCsvPreview(csv, csvPreview, csvPreviewTotal);
   }
 
   function buildChartData(results, seriesMap, minMinute, maxMinute) {
@@ -802,6 +833,24 @@
         frag.appendChild(li);
       }
       warningsList.appendChild(frag);
+    }
+  }
+
+  function renderCsvPreview(csv, csvPreview, csvPreviewTotal) {
+    if (!csv || csvPreviewTotal === 0) {
+      csvPreviewSection.classList.add("hidden");
+      return;
+    }
+
+    csvPreviewSection.classList.remove("hidden");
+    csvPreviewBody.textContent = csvPreview.map((obj) => JSON.stringify(obj, null, 2)).join("\n\n");
+
+    if (csvPreviewTotal > csvPreview.length) {
+      csvPreviewNote.textContent =
+        `Показаны первые ${csvPreview.length} из ${csvPreviewTotal} преобразованных записей (обрезано).`;
+      csvPreviewNote.classList.remove("hidden");
+    } else {
+      csvPreviewNote.classList.add("hidden");
     }
   }
 
