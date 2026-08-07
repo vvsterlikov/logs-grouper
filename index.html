@@ -666,7 +666,7 @@
 
       if (csv) {
         const columns = splitCsvColumns(line);
-        const messageColumn = columns.find((col) => col.includes("message"));
+        const messageColumn = columns.find((col) => col.includes("message") || col.includes("logger_name"));
         if (messageColumn === undefined) {
           warnings.push(`Предупреждение: Пропущена строка ${lineNumber}: не найден столбец message`);
           return;
