@@ -532,6 +532,10 @@
     return line.replace(/""/g, '"');
   }
 
+  function removeBackslashBeforeQuote(line) {
+    return line.replace(/\\"/g, '"');
+  }
+
   function findJsonValueEnd(text, start) {
     const c = text[start];
     if (c === "{" || c === "[") {
@@ -599,6 +603,7 @@
       lineNumber++;
 
       if (csv) {
+        line = removeBackslashBeforeQuote(line);
         line = collapseDoubledQuotes(line);
         const message = extractAttributeValue(line, "message");
         if (message !== null) line = message;

@@ -1,5 +1,5 @@
 message
-"{""message"":{""@timestamp"":""2026-08-07T10:15:32.123Z"",""level"":""INFO"",""logger_name"":""com.example.OrderService"",""thread_name"":""http-nio-8080-exec-1""}}"
+"{\""message"":{""@timestamp"":""2026-08-07T10:15:32.123Z"",""level"":""INFO"",""logger_name"":""com.example.OrderService"",""thread_name"":""http-nio-8080-exec-1""}}"
 "{""message"":{""@timestamp"":""2026-08-07T10:15:47.501Z"",""level"":""INFO"",""logger_name"":""com.example.OrderService"",""thread_name"":""http-nio-8080-exec-2""}}"
 "{""message"":{""@timestamp"":""2026-08-07T10:16:03.884Z"",""level"":""ERROR"",""logger_name"":""com.example.OrderService"",""thread_name"":""http-nio-8080-exec-1"",""exception"":""java.lang.NullPointerException""}}"
 "{""message"":{""@timestamp"":""2026-08-07T10:16:10.220Z"",""level"":""INFO"",""logger_name"":""com.example.PaymentService"",""thread_name"":""http-nio-8080-exec-3""}}"
